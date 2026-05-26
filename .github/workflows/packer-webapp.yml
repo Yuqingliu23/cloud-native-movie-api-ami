@@ -1,0 +1,183 @@
+name: Packer AMI Build
+
+on:
+  push:
+    branches:
+      - packernew
+    paths-ignore:
+      - 'grader-env.txt'
+  pull_request:
+    branches:
+      - packernew
+
+env:
+  AWS_REGION: us-east-2
+  ACTIONS_STEP_DEBUG: true
+  ACTIONS_RUNNER_DEBUG: true
+
+jobs:
+  build-ami:
+    runs-on: ubuntu-latest
+    environment: AWS_DEPLOYMENT
+    container:
+      image: hashicorp/packer:1.9.4
+      env:
+        AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+        AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        AWS_REGION: ${{ env.AWS_REGION }}
+        AMI_NAME: "web-server250329"
+        MYSQL_AMI_NAME: "mysql-server-production"
+
+    outputs:
+      web_ami: ${{ steps.build-web.outputs.ami }}
+      mysql_ami: ${{ steps.build-mysql.outputs.ami }}
+      vpc_id: ${{ steps.vpc-setup.outputs.vpc_id }}
+      subnet_id: ${{ steps.vpc-setup.outputs.subnet_id }}
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Debug Directory Structure
+        run: |
+          echo "Current directory: $(pwd)"
+          echo "Directory contents:"
+          ls -la
+          echo "Packer directory contents:"
+          ls -la packer/
+          echo "Web-app directory contents:"
+          ls -la web-app/
+
+      - name: Packer Version
+        run: |
+          echo "Packer version:"
+          packer version
+
+      - name: Debug Info
+        run: |
+          echo "Current directory: $(pwd)"
+          echo "Directory contents:"
+          ls -la
+          echo "Packer version:"
+          packer version
+
+      - name: Install Dependencies
+        run: |
+          apk update
+          apk add --no-cache \
+            curl \
+            unzip \
+            nodejs \
+            npm \
+            aws-cli \
+            jq \
+            bash
+
+      - name: Configure AWS Credentials
+        run: |
+          mkdir -p ~/.aws
+          echo "[default]
+          aws_access_key_id=${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws_secret_access_key=${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          region=${{ env.AWS_REGION }}" > ~/.aws/credentials
+          
+          echo "[default]
+          region=${{ env.AWS_REGION }}" > ~/.aws/config
+
+      - name: Check Existing AMIs
+        id: check-ami
+        run: |
+          WEB_AMI=$(aws ec2 describe-images \
+            --filters "Name=name,Values=${{ env.AMI_NAME }}" \
+            --query 'Images[0].ImageId' \
+            --output text)
+         
+          MYSQL_AMI=$(aws ec2 describe-images \
+            --filters "Name=name,Values=${{ env.MYSQL_AMI_NAME }}" "Name=state,Values=available" \
+            --query 'Images[0].ImageId' \
+            --output text)
+        
+          if [ "$WEB_AMI" != "None" ] && [ ! -z "$WEB_AMI" ]; then
+            echo "web_ami_exists=true" >> $GITHUB_OUTPUT
+            echo "web_ami_id=$WEB_AMI" >> $GITHUB_OUTPUT
+            echo "Found existing Web AMI: $WEB_AMI"
+          else
+            echo "web_ami_exists=false" >> $GITHUB_OUTPUT
+            echo "No existing Web AMI found, will create new one"
+          fi
+          
+          if [ "$MYSQL_AMI" != "None" ] && [ ! -z "$MYSQL_AMI" ]; then
+            echo "mysql_ami_exists=true" >> $GITHUB_OUTPUT
+            echo "mysql_ami_id=$MYSQL_AMI" >> $GITHUB_OUTPUT
+            echo "Found existing MySQL AMI: $MYSQL_AMI"
+          else
+            echo "mysql_ami_exists=false" >> $GITHUB_OUTPUT
+            echo "No existing MySQL AMI found, will create new one"
+          fi
+
+      - name: Build Web AMI
+        id: build-web
+        if: steps.check-ami.outputs.web_ami_exists != 'true'
+        working-directory: packer
+        env:
+          PKR_VAR_ami_name: ${{ env.AMI_NAME }}
+        shell: bash
+        run: |
+          echo "Starting Web AMI build... ${{ env.AMI_NAME }}"
+          echo "Initializing Packer..."
+          packer init web-app.pkr.hcl
+          echo "Building AMI..."
+          PACKER_LOG=1 packer build  -var "ami_name=${{ env.AMI_NAME }}" web-app.pkr.hcl
+          echo "Getting AMI ID..."
+          if [ -f manifest.json ]; then
+            ami_id=$(jq -r '.builds[-1].artifact_id' manifest.json | cut -d':' -f2)
+            echo "ami=$ami_id" >> $GITHUB_OUTPUT
+          else
+            echo "manifest.json not found"
+            exit 1
+          fi
+
+      - name: Use Existing Web AMI
+        if: steps.check-ami.outputs.web_ami_exists == 'true'
+        run: |
+          echo "Using existing Web AMI: ${{ steps.check-ami.outputs.web_ami_id }}"
+          echo "ami=${{ steps.check-ami.outputs.web_ami_id }}" >> $GITHUB_OUTPUT
+
+      - name: Validate Secrets
+        run: |
+          echo "=== Secrets validation ==="
+          echo "DATABASE_USER_NAME is exists: ${{ secrets.DATABASE_USER_NAME != '' }}"
+          echo "DATABASE_PASSWORD is exists: ${{ secrets.DATABASE_PASSWORD != '' }}"
+
+      - name: Build MySQL AMI
+        id: build-mysql
+        if: steps.check-ami.outputs.mysql_ami_exists != 'true'
+        working-directory: packer
+        shell: bash
+        env:
+          PKR_VAR_database_user: ${{ secrets.DATABASE_USER_NAME }}
+          PKR_VAR_database_password: ${{ secrets.DATABASE_PASSWORD }}
+          PKR_VAR_ami_name: ${{ env.MYSQL_AMI_NAME }}
+        run: |
+          echo "Starting MySQL AMI build..."
+          
+          echo "Initializing Packer..."
+          packer init mysql.pkr.hcl
+          echo "Building AMI..."
+          PACKER_LOG=1 packer build  mysql.pkr.hcl
+          echo "Getting AMI ID..."
+          if [ -f manifest.json ]; then
+            ami_id=$(jq -r '.builds[-1].artifact_id' manifest.json | cut -d':' -f2)
+            echo "ami=$ami_id" >> $GITHUB_OUTPUT
+          else
+            echo "manifest.json not found"
+            exit 1
+          fi
+
+      - name: Use Existing MySQL AMI
+        if: steps.check-ami.outputs.mysql_ami_exists == 'true'
+        run: |
+          echo "Using existing MySQL AMI: ${{ steps.check-ami.outputs.mysql_ami_id }}"
+          echo "ami=${{ steps.check-ami.outputs.mysql_ami_id }}" >> $GITHUB_OUTPUT

@@ -1,0 +1,45 @@
+{
+    "FunctionName": "MoviePosterAPI",
+    "FunctionArn": "arn:aws:lambda:us-east-2:120569626768:function:MoviePosterAPI",
+    "Runtime": "nodejs18.x",
+    "Role": "arn:aws:iam::120569626768:role/service-role/MoviePosterAPI-role-uvu5ttqk",
+    "Handler": "index.handler",
+    "CodeSize": 1773,
+    "Description": "",
+    "Timeout": 3,
+    "MemorySize": 128,
+    "LastModified": "2025-04-10T23:58:04.000+0000",
+    "CodeSha256": "d/6vZCR1iD74WIhDVdG5QdoplIC+UEK0sDjQjfaUB/I=",
+    "Version": "$LATEST",
+    "Environment": {
+        "Variables": {
+            "API_EMAIL": "1@example.com",
+            "TMDB_API_KEY": "xxxxxxxxxxxxxxxxxxxxxx",
+            "API_PASSWORD": "1"
+        }
+    },
+    "TracingConfig": {
+        "Mode": "PassThrough"
+    },
+    "RevisionId": "b53ab472-cc05-4655-82d3-5a8b46b5752b",
+    "State": "Active",
+    "LastUpdateStatus": "Successful",
+    "PackageType": "Zip",
+    "Architectures": [
+        "x86_64"
+    ],
+    "EphemeralStorage": {
+        "Size": 512
+    },
+    "SnapStart": {
+        "ApplyOn": "None",
+        "OptimizationStatus": "Off"
+    },
+    "RuntimeVersionConfig": {
+        "RuntimeVersionArn": "arn:aws:lambda:us-east-2::runtime:ad007b64e69135315cba0d95ed797867707d928d1128edf4fa17a926a71f1718"
+    },
+    "LoggingConfig": {
+        "LogFormat": "Text",
+        "LogGroup": "/aws/lambda/MoviePosterAPI"
+    }
+}

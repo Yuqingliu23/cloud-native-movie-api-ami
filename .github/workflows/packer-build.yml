@@ -1,0 +1,95 @@
+name: Build AMIs with Packer
+on:
+  workflow_dispatch:
+
+env:
+  AWS_REGION: us-east-2
+  MYSQL_PACKER_CONFIG: packer/mysql-cw.pkr.hcl
+  WEBAPP_PACKER_CONFIG: packer/webapp-cw.pkr.hcl
+  MYSQL_SOURCE_AMI: ${{ secrets.MYSQL_AMI }}
+  WEBAPP_SOURCE_AMI: ${{ secrets.WEBAPP_AMI }}
+
+jobs:
+  build-ami:
+    name: Build AMIs with Packer
+    runs-on: ubuntu-latest
+    environment:
+      name: AWS_DEPLOYMENT
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+
+    - name: Configure AWS Credentials
+      uses: aws-actions/configure-aws-credentials@v4
+      with:
+        aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+        aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        aws-region: ${{ env.AWS_REGION }}
+
+    - name: Setup Packer
+      uses: hashicorp/setup-packer@v2
+      with:
+        version: "1.9.4"
+
+    - name: Validate MySQL Packer template
+      run: |
+        # Initialize Packer to install required plugins
+        packer init ${{ env.MYSQL_PACKER_CONFIG }}
+        packer validate \
+          -var "aws_region=${{ env.AWS_REGION }}" \
+          -var "mysql_ami=${{ env.MYSQL_SOURCE_AMI }}" \
+          ${{ env.MYSQL_PACKER_CONFIG }}
+
+    - name: Validate WebApp Packer template
+      run: |
+        packer init ${{ env.WEBAPP_PACKER_CONFIG }}
+        packer validate \
+          -var "aws_region=${{ env.AWS_REGION }}" \
+          -var "webapp_ami=${{ env.WEBAPP_SOURCE_AMI }}" \
+          ${{ env.WEBAPP_PACKER_CONFIG }}
+
+    - name: Build MySQL AMI
+      id: build_mysql
+      env:
+        PKR_VAR_mysql_ami: ${{ env.MYSQL_SOURCE_AMI }}
+        PKR_VAR_aws_access_key_id: ${{ env.AWS_ACCESS_KEY_ID }}
+        PKR_VAR_aws_secret_access_key: ${{ env.AWS_SECRET_ACCESS_KEY }}
+      run: |
+        echo "Building MySQL AMI..."
+        MYSQL_AMI_ID=$(packer build \
+          -var "aws_region=${{ env.AWS_REGION }}" \
+          -var "mysql_ami=${{ env.MYSQL_SOURCE_AMI }}" \
+          -machine-readable ${{ env.MYSQL_PACKER_CONFIG }} | \
+          tee /dev/stderr | \
+          grep 'artifact,0,id' | \
+          cut -d, -f6 | \
+          cut -d: -f2)
+        
+        echo "MySQL AMI built: $MYSQL_AMI_ID"
+        echo "mysql_ami_id=$MYSQL_AMI_ID" >> $GITHUB_OUTPUT
+
+    - name: Build WebApp AMI
+      id: build_webapp
+      env:
+        PKR_VAR_webapp_ami: ${{ env.WEBAPP_SOURCE_AMI }}
+        PKR_VAR_aws_access_key_id: ${{ env.AWS_ACCESS_KEY_ID }}
+        PKR_VAR_aws_secret_access_key: ${{ env.AWS_SECRET_ACCESS_KEY }}
+      run: |
+        echo "Building WebApp AMI..."
+        WEBAPP_AMI_ID=$(packer build \
+          -var "aws_region=${{ env.AWS_REGION }}" \
+          -var "webapp_ami=${{ env.WEBAPP_SOURCE_AMI }}" \
+          -machine-readable ${{ env.WEBAPP_PACKER_CONFIG }} | \
+          tee /dev/stderr | \
+          grep 'artifact,0,id' | \
+          cut -d, -f6 | \
+          cut -d: -f2)
+        
+        echo "WebApp AMI built: $WEBAPP_AMI_ID"
+        echo "webapp_ami_id=$WEBAPP_AMI_ID" >> $GITHUB_OUTPUT
+
+    
+    - name: Cleanup sensitive files
+      run: |
+        rm -rf temp_cws

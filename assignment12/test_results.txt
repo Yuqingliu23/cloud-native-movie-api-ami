@@ -1,0 +1,21 @@
+Unset
+# Valid ID (200)
+curl -X GET https://xoqa25mboc.execute-api.us-east-2.amazonaws.com/dev/v3/poster/12345
+{"error":"movie mapping not found"}
+curl -X GET https://xoqa25mboc.execute-api.us-east-2.amazonaws.com/dev/v3/poster/123
+{"movie_id":123,"tmdb_id":"11104","imdb_id":"0109424","title":"Chungking Express","poster_url":"https://image.tmdb.org/t/p/w500/43I9DcNoCzpyzK8JCkJYpHqHqGG.jpg","poster_size":51327,"message":"post details fetched successfully"}
+# Missing ID (400)
+curl -X GET https://xoqa25mboc.execute-api.us-east-2.amazonaws.com/dev/v3/poster/
+{"error":"movie id is required"}
+# Invalid Movie ID (400)
+curl -X GET https://xoqa25mboc.execute-api.us-east-2.amazonaws.com/dev/v3/poster/0
+{"error":"movie id is out of range"}
+# Plain-text response
+curl -H "Content-Type: text/plain" https://xoqa25mboc.execute-api.us-east-2.amazonaws.com/dev/v3/poster/67890
+movie_id: 67890
+tmdb_id: 1940
+imdb_id: 0053182
+title: Porgy and Bess
+poster_url: https://image.tmdb.org/t/p/w500/g4zwlj8bgRYsUoF0VEwPEgldCvn.jpg
+poster_size: 36573
+message: post details fetched successfully

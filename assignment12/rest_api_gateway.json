@@ -1,0 +1,16 @@
+{
+    "id": "xoqa25mboc",
+    "name": "MoviePosterLambda",
+    "createdDate": "2025-04-07T15:48:16+00:00",
+    "apiKeySource": "HEADER",
+    "endpointConfiguration": {
+        "types": [
+            "PRIVATE"
+        ],
+        "ipAddressType": "dualstack"
+    },
+    "policy": "{\\\"Version\\\":\\\"2012-10-17\\\",\\\"Statement\\\":[{\\\"Effect\\\":\\\"Allow\\\",\\\"Principal\\\":\\\"*\\\",\\\"Action\\\":\\\"execute-api:Invoke\\\",\\\"Resource\\\":\\\"arn:aws:execute-api:us-east-2:120569626768:xoqa25mboc\\/*\\\",\\\"Condition\\\":{\\\"StringEquals\\\":{\\\"aws:SourceVpc\\\":\\\"vpc-047a1203cc1b53856\\\"}}}]}",
+    "tags": {},
+    "disableExecuteApiEndpoint": false,
+    "rootResourceId": "dtchkaryzb"
+}

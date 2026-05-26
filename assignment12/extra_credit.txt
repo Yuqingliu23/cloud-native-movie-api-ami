@@ -1,0 +1,10 @@
+Unset
+# Valid ID (200)
+curl -X GET https://xoqa25mboc.execute-api.us-east-2.amazonaws.com/dev/v3/poster/1
+movie_id: 1  
+tmdb_id: 862  
+imdb_id: 0114709  
+title: Toy Story  
+poster_url: https://image.tmdb.org/t/p/w500/uXDfjJbdP4ijW5hWSBrPrlKpxab.jpg  
+poster_size: 88903  
+message: post details fetched successfully

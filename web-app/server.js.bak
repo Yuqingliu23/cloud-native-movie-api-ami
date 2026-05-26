@@ -1,0 +1,268 @@
+const express = require('express');
+const jwt = require('jsonwebtoken');
+const bodyParser = require('body-parser');
+const mysql = require("mysql2/promise");
+const knexLib = require('knex');
+
+require('dotenv').config({
+    path: __dirname + '/.env'
+});
+
+const app = express();
+const port = 8080;
+const SECRET_KEY = process.env.WEBAPP_SECRET_KEY;
+let {DB_HOST, DB_USER, DB_PASSWORD, DB_NAME} = process.env;
+
+const knex = knexLib({
+    client: 'mysql2',
+    connection: {
+        host: DB_HOST,
+        user: DB_USER,
+        password: DB_PASSWORD,
+        database: DB_NAME,
+        connectTimeout: 3500
+    },
+});
+
+const users = [
+    {id: 1, username: '1', password: '1'},
+    {id: 2, username: '2', password: '2'},
+];
+
+const generateToken = (user) => {
+    return jwt.sign({id: user.id, username: user.username}, SECRET_KEY, {expiresIn: '1h'});
+};
+
+const authenticateJWT = (req, res, next) => {
+    console.log('Request Headers:', req.headers);
+
+    let token = 
+        req.headers['authorization'] || 
+        req.headers['Authorization'] || 
+        req.headers['token'];
+
+    if (token && token.startsWith('Bearer ')) {
+        token = token.split(' ')[1];
+    }
+
+    if (typeof token === 'string' && token.startsWith('"') && token.endsWith('"')) {
+        token = token.slice(1, -1);
+    }
+
+    if (!token) {
+        console.debug('No token provided');
+        return res.status(401).send('Unauthorized: No token provided');
+    }
+
+    try {
+        const decoded = jwt.verify(token, SECRET_KEY);
+        req.user = decoded;
+        next();
+    } catch (err) {
+        console.debug('Token verification error:', err.message);
+        return res.status(401).send('Unauthorized: Invalid token');
+    }
+};
+
+app.use(express.urlencoded({extended: true}));
+
+app.use((req, res, next) => {
+    req.url = req.url.replace(/\/+/g, "/");
+    res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+    next();
+});
+
+app.use(bodyParser.json());
+
+app.post('/v1/register', (req, res) => {
+    const { email, password } = req.body;
+    
+    const existingUser = users.find(u => u.username === email);
+    if (existingUser) {
+        return res.status(409).send();
+    }
+
+    const newUser = {
+        id: users.length + 1,
+        username: email,
+        password: password
+    };
+    users.push(newUser);
+
+    res.status(201).send();
+});
+
+app.post('/v1/login', (req, res) => {
+    const { email, password } = req.body;
+    
+    const user = users.find(u => u.username === email && u.password === password);
+    if (!user) {
+        return res.status(401).send();
+    }
+
+    const token = generateToken(user);
+    res.status(200).json({ token });
+});
+
+
+app.get('/', (req, res) => {
+    res.send("Hello, RESTful API");
+});
+
+app.get('/v1/healthcheck', (req, res) => {
+    if (Object.keys(req.query).length > 0) return res.status(400).send();
+
+    knex.raw('SELECT 1')
+        .timeout(5000)
+        .then(() => {
+            console.log('Database connection successful');
+            res.status(200).send();
+        })
+        .catch(err => {
+            console.error('Database connection failed:', err.message);
+            res.status(503).send();
+        });
+});
+
+app.get('/v1/movie/:movieId', authenticateJWT, async (req, res) => {
+    const { movieId } = req.params;
+    
+    try {
+        const movie = await knex('movies').where('movieId', movieId).first();
+        
+        if (!movie) {
+            return res.status(404).json({ error: "Movie not found" });
+        }
+
+        const genres = movie.genres ? movie.genres.split('|') : [];
+
+        return res.status(200).json({
+            movieId: movie.movieId,
+            title: movie.title,
+            genres: genres
+        });
+    } catch (error) {
+        console.error('Error querying movie:', error);
+        return res.status(500).send();
+    }
+});
+
+app.get('/v1/movie', authenticateJWT, async (req, res) => {
+    const { id } = req.query;
+    
+    if (!id) return res.status(400).send();
+
+    try {
+        const movie = await knex('movies').where('movieId', id).first();
+        
+        if (!movie) {
+            return res.status(404).json({ error: "Movie not found" });
+        }
+
+        const genres = movie.genres ? movie.genres.split('|') : [];
+
+        return res.status(200).json({
+            movieId: movie.movieId,
+            title: movie.title,
+            genres: genres
+        });
+    } catch (error) {
+        console.error('Error querying movie:', error);
+        return res.status(500).send();
+    }
+});
+
+app.get('/v1/rating/:movieId', authenticateJWT, async (req, res) => {
+    const { movieId } = req.params;
+    
+    try {
+        const result = await knex('ratings')
+            .where('movieId', movieId)
+            .avg('rating as average_rating')
+            .first();
+
+        if (!result || result.average_rating === null) {
+            return res.status(404).json({ error: "No ratings found for this movie" });
+        }
+
+        return res.status(200).json({
+            movieId: parseInt(movieId),
+            average_rating: result.average_rating
+        });
+    } catch (error) {
+        console.error('Error querying ratings:', error);
+        return res.status(500).send();
+    }
+});
+
+app.get('/v1/link/:movieId', authenticateJWT, async (req, res) => {
+    const { movieId } = req.params;
+    
+    try {
+        const link = await knex('links')
+            .select('imdbId', 'tmdbId')
+            .where('movieId', movieId)
+            .first();
+
+        if (!link) {
+            return res.status(404).json({ error: "No links found for this movie" });
+        }
+
+        return res.status(200).json({
+            movieId: parseInt(movieId),
+            imdbId: link.imdbId,
+            tmdbId: link.tmdbId
+        });
+    } catch (error) {
+        console.error('Error querying links:', error);
+        return res.status(500).send();
+    }
+});
+
+app.get('/v1/genres', authenticateJWT, async (req, res) => {
+    try {
+        const genres = await knex('genres').select('genreId', 'genre');
+        if (!genres || genres.length === 0) return res.status(404).send();
+
+        return res.json({'genres': genres});
+    } catch (error) {
+        console.error('Error querying database:', error);
+        return res.status(503).send();
+    }
+});
+
+app.get('/v1/movie/:movieId/genres', authenticateJWT, async (req, res) => {
+    const {movieId} = req.params;
+    if (!movieId) return res.status(400).send();
+
+    try {
+        const genres = await knex('movies_genres')
+            .join('genres', 'movies_genres.genreId', 'genres.genreId')
+            .select('genres.genreId', 'genres.genre')
+            .where('movies_genres.movieId', movieId);
+
+        if (!genres || genres.length === 0) return res.status(404).send();
+
+        return res.json({'genres': genres});
+    } catch (error) {
+        console.error('Error querying database:', error);
+        return res.status(503).send();
+    }
+});
+
+app.get('/v1/user/profile', authenticateJWT, (req, res) => {
+    if (!req.user) return res.status(401).send();
+
+    return res.json({
+        id: req.user.id,
+        username: req.user.username
+    });
+});
+
+app.all('*', (req, res) => {
+    res.status(400).send();
+});
+
+app.listen(port, () => {
+    console.log(`Server is running on http://localhost:${port}`);
+});
